@@ -240,3 +240,72 @@ test('successful retry clears superseded failure records only after staging is g
     assert.equal(fs.readFileSync(target,'utf8'),'new');
   }finally{fs.rmSync(folder,{recursive:true,force:true})}
 });
+
+// Organization move bridge: the repository moves from TechSavage1989 to TechSavageWorks.
+const NEW_OWNER='https://github.com/TechSavageWorks/Frame-Builder';
+const OLD_OWNER='https://github.com/TechSavage1989/Frame-Builder';
+test('org move: both repository owners are trusted for asset and release links, other owners are not',()=>{
+  const {releaseUrl}=require('../app/update-core.cjs');
+  const moved={...asset,url:asset.url.replace(OLD_OWNER,NEW_OWNER)};
+  assert.equal(allowedUrl(asset.url,'asset'),asset.url);
+  assert.equal(allowedUrl(moved.url,'asset'),moved.url);
+  for(const u of [asset.url.replace('TechSavage1989','evil'),asset.url.replace('TechSavage1989','TechSavageWorks.evil'),
+    asset.url.replace('TechSavage1989/Frame-Builder','TechSavageWorks/Oops'),'https://github.com/evil/TechSavageWorks/Frame-Builder/releases/download/v3.51.7/x.exe',
+    'http://github.com/TechSavageWorks/Frame-Builder/releases/download/v3.51.7/x.exe','https://github.com:444/TechSavageWorks/Frame-Builder/releases/download/v3.51.7/x.exe'])
+    assert.throws(()=>allowedUrl(u,'asset'),/Unsafe asset URL|Untrusted release asset URL/,u);
+  assert.equal(validateManifest(manifest,'3.51.6','v3.51.7').asset.url,asset.url);
+  assert.equal(validateManifest({...manifest,asset:moved},'3.51.6','v3.51.7').asset.url,moved.url);
+  assert.throws(()=>validateManifest({...manifest,asset:{...asset,url:asset.url.replace('TechSavage1989','evil')}},'3.51.6','v3.51.7'),/Asset release or name mismatch/);
+  assert.throws(()=>validateManifest({...manifest,asset:{...moved,url:moved.url.replace('/v3.51.7/','/v3.51.6/')}},'3.51.6','v3.51.7'),/Asset release or name mismatch/);
+  assert.equal(releaseUrl(OLD_OWNER+'/releases/tag/v3.51.7','v3.51.7'),OLD_OWNER+'/releases/tag/v3.51.7');
+  assert.equal(releaseUrl(NEW_OWNER+'/releases/tag/v3.51.7','v3.51.7'),NEW_OWNER+'/releases/tag/v3.51.7');
+  assert.equal(releaseUrl('https://github.com/evil/Frame-Builder/releases/tag/v3.51.7','v3.51.7'),null);
+  assert.equal(validateManifest({...manifest,hasMoreNotes:true,readMore:NEW_OWNER+'/releases/tag/v3.51.7'},'3.51.6','v3.51.7').readMore,NEW_OWNER+'/releases/tag/v3.51.7');
+  assert.equal(validateManifest({...manifest,hasMoreNotes:true,readMore:'https://github.com/evil/Frame-Builder/releases/tag/v3.51.7'},'3.51.6','v3.51.7').readMore,null);
+});
+function releaseFor(base){
+  return {tag_name:'v3.51.7',assets:[{name:'update-manifest.json',browser_download_url:base+'/releases/download/v3.51.7/update-manifest.json'},
+    {name:asset.name,size:asset.size,browser_download_url:base+'/releases/download/v3.51.7/'+asset.name}]};
+}
+for(const [label,base,manifestUrl] of [['before the move (old owner)',OLD_OWNER,asset.url],
+  ['after the move (feed reports new owner, manifest keeps old-owner URL)',NEW_OWNER,asset.url],
+  ['after the move (manifest written with new owner)',NEW_OWNER,asset.url.replace(OLD_OWNER,NEW_OWNER)]])
+  test('org move: update check succeeds '+label,async()=>{
+    const fetched=[];
+    const c=new UpdateCheck({installed:'3.51.6',fetcher:async url=>{fetched.push(url);return url.endsWith('/latest')?{data:releaseFor(base)}:{data:{...manifest,asset:{...asset,url:manifestUrl}}}}});
+    const result=await c.check();
+    assert.equal(result.state,'available',result.message);
+    assert.equal(fetched[1],base+'/releases/download/v3.51.7/update-manifest.json');
+    assert.equal(result.info.asset.url,manifestUrl);
+  });
+test('org move: a release reported under any other owner is still rejected',async()=>{
+  const evil='https://github.com/evil/Frame-Builder';
+  const manifestOnly=new UpdateCheck({installed:'3.51.6',fetcher:async url=>url.endsWith('/latest')?{data:releaseFor(evil)}:{data:manifest}});
+  assert.match((await manifestOnly.check()).message,/Untrusted or missing manifest asset URL/);
+  const exeOnly=releaseFor(NEW_OWNER);exeOnly.assets[1].browser_download_url=evil+'/releases/download/v3.51.7/'+asset.name;
+  const mixed=new UpdateCheck({installed:'3.51.6',fetcher:async url=>url.endsWith('/latest')?{data:exeOnly}:{data:manifest}});
+  assert.match((await mixed.check()).message,/Release executable metadata mismatch/);
+  const wrongSize=releaseFor(NEW_OWNER);wrongSize.assets[1].size=asset.size+1;
+  const sized=new UpdateCheck({installed:'3.51.6',fetcher:async url=>url.endsWith('/latest')?{data:wrongSize}:{data:manifest}});
+  assert.match((await sized.check()).message,/Release executable metadata mismatch/);
+});
+test('org move: API redirect to /repositories/<id> and asset redirects to the new owner are followed',async()=>{
+  const body=JSON.stringify({tag_name:'v3.51.7'});
+  const api=stubHTTPS([{status:301,headers:{location:'https://api.github.com/repositories/123456789/releases/latest'}},{body}]);
+  assert.deepEqual((await fetchJson('https://api.github.com/repos/TechSavage1989/Frame-Builder/releases/latest',null,0,api)).data,{tag_name:'v3.51.7'});
+  assert.equal(api.calls,2);
+  const manifestRedirect=stubHTTPS([{status:301,headers:{location:NEW_OWNER+'/releases/download/v3.51.7/update-manifest.json'}},
+    {status:302,headers:{location:'https://release-assets.githubusercontent.com/github-production-release-asset/1/manifest'}},{body:'{"ok":true}'}]);
+  assert.deepEqual((await fetchJson(OLD_OWNER+'/releases/download/v3.51.7/update-manifest.json',null,0,manifestRedirect)).data,{ok:true});
+  const evilRedirect=stubHTTPS([{status:301,headers:{location:'https://evil.example/repositories/1/releases/latest'}}]);
+  await assert.rejects(fetchJson('https://api.github.com/repos/TechSavage1989/Frame-Builder/releases/latest',null,0,evilRedirect),/Untrusted update endpoint/);
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'frame-builder-move-test-'));
+  const small=Buffer.alloc(512);small.write('MZ');small.writeUInt32LE(128,60);small.write('PE\0\0',128);small.writeUInt16LE(0x8664,132);
+  const record={...asset,size:small.length,sha256:crypto.createHash('sha256').update(small).digest('hex')};
+  try{
+    const file=path.join(folder,'moved.exe');
+    await streamAsset(asset.url,file,record,undefined,stubHTTPS([{status:301,headers:{location:asset.url.replace(OLD_OWNER,NEW_OWNER)}},
+      {status:302,headers:{location:'https://release-assets.githubusercontent.com/github-production-release-asset/1/exe'}},{body:small}]));
+    assert.equal(await checkDownloadedFile(file,record),file);
+  }finally{fs.rmSync(folder,{recursive:true,force:true})}
+});

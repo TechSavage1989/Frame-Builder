@@ -1,5 +1,11 @@
 # Frame Builder development handoff
 
+## Pending 3.51.19 organization-move bridge (2026-12-05, not yet released)
+
+- Version 3.51.19 prepares for transferring the repository to the TechSavageWorks organization. The updater accepts release, asset and release-notes URLs under TechSavage1989 or TechSavageWorks for Frame-Builder only; the API redirect target is host-checked, so the /repositories/<id> redirect is followed. Feed and manifest URLs stay on TechSavage1989.
+- release-validation.json previousVersion is 3.51.18, so the release's actual UI test runs 3.51.18 against the live feed. Release and promote this version before the transfer. After the transfer, previousVersion for later releases must be 3.51.19 or later.
+- Local source checks pass on Linux (layout, desktop and updater tests including new owner/redirect cases). Hosted Windows CI and release verification have not run for this version yet.
+
 ## Current verified state (2026-11-07)
 
 - Latest validated desktop release: 3.51.18, tag v3.51.18, immutable source e6c18fd566ef7c1b506e85c13070c9c1586d136b. The public stable feed points to this release.

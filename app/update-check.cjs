@@ -2,7 +2,7 @@
 const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
-const { validateManifest, allowedUrl, REPO, API } = require('./update-core.cjs');
+const { validateManifest, allowedUrl, releaseAssetUrls, API } = require('./update-core.cjs');
 const REDIRECT_HOSTS = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 function safeFetchUrl(value) {
   const u = new URL(value);
@@ -127,11 +127,12 @@ class UpdateCheck {
           const release = response.data;
           if (!release || release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) throw Error('No valid stable release');
           const asset = release.assets?.find(a => a.name === 'update-manifest.json');
-          const expected = 'https://github.com/' + REPO + '/releases/download/' + release.tag_name + '/update-manifest.json';
-          if (!asset || asset.browser_download_url !== expected) throw Error('Untrusted or missing manifest asset URL');
-          const { data } = await this.fetcher(allowedUrl(expected, 'asset'), null);
+          // Accept the release under either repository owner (before or after the organization move).
+          if (!asset || !releaseAssetUrls(release.tag_name, 'update-manifest.json').includes(asset.browser_download_url)) throw Error('Untrusted or missing manifest asset URL');
+          const { data } = await this.fetcher(allowedUrl(asset.browser_download_url, 'asset'), null);
           const info = validateManifest(data, this.installed, release.tag_name);
-          if (!release.assets.some(a => a.name === info.asset.name && a.size === info.asset.size && a.browser_download_url === info.asset.url)) throw Error('Release executable metadata mismatch');
+          const executableUrls = releaseAssetUrls(release.tag_name, info.asset.name);
+          if (!release.assets.some(a => a.name === info.asset.name && a.size === info.asset.size && executableUrls.includes(a.browser_download_url))) throw Error('Release executable metadata mismatch');
           this.manifest = data; this.tag = release.tag_name;
           result = { state: info.available ? 'available' : 'current', info, checkedAt: now };
         }
