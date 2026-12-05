@@ -9,8 +9,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  route:
+    # Shared routing: idle SERVER2025 runners first, GitHub-hosted otherwise.
+    uses: TechSavageWorks/.github/.github/workflows/pick-runners.yml@main
+    with:
+      jobs: probe
+      use-server: ${{ vars.USE_SERVER2025 }}
+    secrets: inherit
   probe:
-    runs-on: ${{ vars.USE_SERVER2025 == 'true' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Windows","server2025"]') || 'windows-latest' }}
+    needs: route
+    runs-on: ${{ fromJSON(needs.route.outputs.runners).probe }}
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4

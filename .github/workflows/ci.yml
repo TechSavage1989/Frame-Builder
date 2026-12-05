@@ -11,6 +11,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  route:
+    # Shared routing: idle SERVER2025 runners first, GitHub-hosted otherwise.
+    uses: TechSavageWorks/.github/.github/workflows/pick-runners.yml@main
+    with:
+      jobs: windows-portable
+      use-server: ${{ vars.USE_SERVER2025 }}
+    secrets: inherit
   source-checks:
     runs-on: ubuntu-latest
     steps:
@@ -24,8 +31,8 @@ jobs:
       - run: node --test scripts/desktop.test.cjs scripts/update.test.cjs
       - run: node scripts/sync-builder.cjs
   windows-portable:
-    runs-on: ${{ vars.USE_SERVER2025 == 'true' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Windows","server2025"]') || 'windows-latest' }}
-    needs: source-checks
+    runs-on: ${{ fromJSON(needs.route.outputs.runners)['windows-portable'] }}
+    needs: [route, source-checks]
     steps:
       - uses: actions/checkout@v4
         with:
