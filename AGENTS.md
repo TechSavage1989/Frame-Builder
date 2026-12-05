@@ -52,3 +52,10 @@ Where this file's project-specific rules differ from the shared standard, this f
 - Retain cleanup compatibility with older sibling-folder jobs. Never remove active or unverified recovery data. A restored old client may retain private diagnostics until the next successful new-app launch; staging itself must be removed after verified restoration.
 - New staging behavior applies only after 3.51.18 is installed. Do not promise that an update initiated by an older version will use the new helper.
 - Candidate CI 42351911598, exact-source CI 42352810662 and release verification 42352811181 passed. Preserve the real Desktop and separate-volume install/rollback gates, plus the actual previous-to-new UI update. Evidence is in validation/RELEASE_VERIFICATION_3.51.18.json.
+
+## Organization move bridge (3.51.19, pending release)
+
+- The repository will move from TechSavage1989 to the TechSavageWorks organization (same name). 3.51.19 accepts release links under exactly these two owners of Frame-Builder (app/update-core.cjs OWNERS/REPOS) and follows GitHub's redirects, including api.github.com/repositories/<id>. Every other updater check is unchanged; any other owner is rejected.
+- Keep the feed (API) and manifest URLs on TechSavage1989 until a later, separate change; GitHub redirects them after the move. Do not change APP_ID or other identity strings for the move.
+- Publish and promote 3.51.19 to stable before the transfer. 3.51.18 and earlier reject new-owner URLs and need a manual ZIP replacement after the move.
+- The release workflow's actual UI test runs release-validation.json previousVersion against the live feed. After the move, previousVersion must be 3.51.19 or later, or that step fails.
